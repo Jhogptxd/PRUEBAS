@@ -41,26 +41,46 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ORIGEN = os.path.join(BASE, "escudo_espe_original.jpg")
 SALIDA = os.path.join(BASE, "salida")
 FUENTE = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
-# Sin png/svg: pyembroidery los dibuja con el eje Y hacia abajo y se ven
-# volteados. La vista previa fiel la hace vista.py.
+# Para el renglon largo se usa una condensada. Forzar el ancho del original
+# con una fuente normal la comprime un 29 %, y comprimir adelgaza los astiles
+# verticales justo donde el bordado no perdona; estirar una condensada los
+# engrosa. Es la diferencia entre que el renglon se lea y que no.
+FUENTE_CONDENSADA = "/mnt/skills/examples/canvas-design/canvas-fonts/BigShoulders-Bold.ttf"
 FORMATOS = ("dst", "pes", "exp", "jef", "vp3", "col", "inf")
 
 MM = 10.0
 ESCALA = 6
 
 # Altura de letra por debajo de la cual el texto no se borda legible. Es el
-# limite practico del satin/relleno chico, no una preferencia estetica.
+# limite practico del relleno chico, no una preferencia estetica: por debajo
+# de esto el astil no llega al ancho minimo de puntada.
 ALTO_MIN_TEXTO = 3.5
+MARGEN_ARO = 3.0        # aro de saten (2 mm) + holgura
 
 # Renglones del logo, medidos sobre el original en fraccion del diametro.
-# (texto, ancho, alto de mayuscula, centro vertical desde el borde superior)
+# (texto, ancho, alto de mayuscula, centro vertical, tope al subir, fuente)
+# El tope es hasta donde puede subir el renglon para ganar cuerda sin chocar
+# con lo que tiene encima.
 TEXTOS = [
-    ("1922",                               0.119, 0.0311, 0.614),
-    ("ECUADOR",                            0.176, 0.0259, 0.648),
-    ("UNIVERSIDAD DE LAS FUERZAS ARMADAS", 0.575, 0.0265, 0.838),
+    ("1922",                               0.119, 0.0311, 0.614, 0.600, FUENTE),
+    ("ECUADOR",                            0.176, 0.0259, 0.648, 0.640, FUENTE),
+    ("UNIVERSIDAD DE LAS FUERZAS ARMADAS", 0.575, 0.0265, 0.838, 0.824,
+     FUENTE_CONDENSADA),
 ]
+SEPARACION = 0.006      # aire minimo entre renglones, en fraccion del diametro
+
+# El texto chico no se rellena como un area. Un tatami en diagonal cruza la
+# letra a lo largo, tapa las contras y la vuelve un borron; barriendo a 0 grados
+# cada pasada cruza el astil vertical y funciona como un saten. Va sin underlay
+# y sin dilatar: engrosar cierra las contras a esta altura de letra.
+TEXTO_ANGULO = 0.0
+TEXTO_ESPACIADO = 0.30
+TEXTO_TRAMO_MIN = 0.25
+TEXTO_LARGO_MAX = 3.0
+TRAZO_MIN = 0.55        # ancho de astil por debajo del cual no sujeta
+
 # Filete fino que en el original separa ESPE del renglon inferior.
-FILETE = (0.560, 0.803)                        # ancho, altura
+FILETE = (0.560, 0.803)
 # Lema al pie: 3 px en el original. No es recuperable a ningun tamano util.
 BANDA_LEMA = (0.900, 1.000)
 
@@ -68,9 +88,9 @@ ANGULOS = {"fondo": 0.0, "cafe": 45.0, "rojo": 135.0, "oro": 20.0, "verde": 70.0
 
 
 # --------------------------------------------------------------------- texto
-def render_texto(texto, ancho_px, alto_px, engrosar=1):
-    """Rasteriza texto con altura de mayuscula exacta y ancho condensado."""
-    f = ImageFont.truetype(FUENTE, 220)
+def render_texto(texto, ancho_px, alto_px, fuente=None, engrosar=0):
+    """Rasteriza texto con altura de mayuscula exacta y el ancho pedido."""
+    f = ImageFont.truetype(fuente or FUENTE, 220)
     x0, y0, x1, y1 = f.getbbox(texto)
     img = Image.new("L", (x1 - x0 + 20, y1 - y0 + 20), 0)
     ImageDraw.Draw(img).text((10 - x0, 10 - y0), texto, fill=255, font=f)
@@ -79,6 +99,54 @@ def render_texto(texto, ancho_px, alto_px, engrosar=1):
     for _ in range(engrosar):
         m = ndimage.binary_dilation(m)
     return m
+
+
+def ancho_trazo(m, mm_px):
+    """Ancho medio del astil, en mm. Es lo que decide si el renglon se borda.
+
+    La transformada de distancia da el radio del trazo en cada pixel; el
+    percentil 75 sobre la tinta esquiva las esquinas y los extremos.
+    """
+    if not m.any():
+        return 0.0
+    d = ndimage.distance_transform_edt(m)
+    return 2.0 * float(np.percentile(d[m], 75)) * mm_px
+
+
+def encajar(fw, fh, fc, fc_tope, diametro):
+    """Sube el renglon al minimo legible y lo ubica donde su ancho entre.
+
+    Un renglon cerca del borde tiene poca cuerda disponible. Antes de
+    condensarlo -- que es lo que arruina la legibilidad -- se lo sube hacia el
+    centro, hasta `fc_tope`, que es donde empieza lo que tiene encima.
+    Devuelve (ancho_mm, alto_mm, centro_final, se_movio).
+    """
+    alto = fh * diametro
+    ancho = fw * diametro
+    if alto < ALTO_MIN_TEXTO:                    # agrandar manteniendo forma
+        ancho *= ALTO_MIN_TEXTO / alto
+        alto = ALTO_MIN_TEXTO
+    radio = diametro / 2.0 - MARGEN_ARO
+    c = fc
+    while True:
+        d = abs(c - 0.5) * diametro + alto / 2.0
+        cuerda = 2.0 * math.sqrt(max(radio * radio - d * d, 0.0))
+        if ancho <= cuerda:
+            return ancho, alto, c, c != fc
+        if c <= fc_tope + 1e-9:                  # ya no hay a donde subir
+            return cuerda, alto, c, True
+        c = max(fc_tope, c - 0.002)
+
+
+def separar(cajas):
+    """Empuja hacia arriba los renglones que se pisan entre si."""
+    for i in range(len(cajas) - 2, -1, -1):
+        ancho, alto, c, mov, tope, d = cajas[i]
+        _, alto_sig, c_sig, _, _, _ = cajas[i + 1]
+        limite = c_sig - (alto_sig / 2.0) / d - SEPARACION - (alto / 2.0) / d
+        if c > limite:
+            cajas[i] = (ancho, alto, max(tope, limite), True, tope, d)
+    return cajas
 
 
 def pegar(destino, m, cx, cy):
@@ -150,8 +218,8 @@ def construir(nombre, diametro, con_fondo, titulo):
     Y, X = np.ogrid[:a.shape[0], :a.shape[1]]
     fuera = ((Y - cy) ** 2 + (X - cx) ** 2) > (0.90 * r) ** 2
 
-    # Fuera todas las bandas de texto y el lema; despues se recompone lo que entre.
-    bandas = [(c - h * 1.5, c + h * 1.5) for _, _, h, c in TEXTOS] + [BANDA_LEMA]
+    # Fuera todas las bandas de texto y el lema; despues se recomponen limpias.
+    bandas = [(c - h * 1.5, c + h * 1.5) for _, _, h, c, _, _ in TEXTOS] + [BANDA_LEMA]
     for n in capas:
         if n == "fondo":
             continue
@@ -159,21 +227,21 @@ def construir(nombre, diametro, con_fondo, titulo):
         for f0, f1 in bandas:
             capas[n][int(arriba + f0 * alto):int(arriba + f1 * alto), :] = False
 
-    puestos, omitidos = [], []
-    for texto, fw, fh, fc in TEXTOS:
-        alto_mm = fh * diametro
-        if alto_mm < ALTO_MIN_TEXTO:
-            omitidos.append("%s (%.1f mm)" % (texto.split()[0], alto_mm))
-            continue
-        m = render_texto(texto, int(round(fw * alto)), max(3, int(round(fh * alto))))
-        pegar(capas["verde"], m, cx, arriba + fc * alto)
-        puestos.append("%s (%.1f mm)" % (texto.split()[0], alto_mm))
-
-    if puestos:
-        print("  texto recompuesto: " + ", ".join(puestos))
-    if omitidos:
-        print("  omitido por debajo de %.1f mm: %s"
-              % (ALTO_MIN_TEXTO, ", ".join(omitidos)))
+    texto_limpio = np.zeros_like(md)             # capa aparte: puntada distinta
+    cajas = separar([encajar(fw, fh, fc, tope, diametro) + (tope, diametro)
+                     for _, fw, fh, fc, tope, _ in TEXTOS])
+    movido = cajas[-1][3]        # solo importa si el renglon de abajo subio
+    for (texto, fw, fh, fc, _, fuente), (ancho_mm, alto_mm, c, mov, _, _) in zip(
+            TEXTOS, cajas):
+        px = alto / diametro                     # pixeles de trabajo por mm
+        m = render_texto(texto, max(1, int(round(ancho_mm * px))),
+                         max(3, int(round(alto_mm * px))), fuente=fuente)
+        pegar(texto_limpio, m, cx, arriba + c * alto)
+        trazo = ancho_trazo(m, mm_px)
+        print("  %-34s alto %.1f mm  ancho %.1f mm  trazo %.2f mm%s%s"
+              % (texto, alto_mm, ancho_mm, trazo,
+                 "  [subido]" if mov else "",
+                 "  <-- BAJO EL MINIMO" if trazo < TRAZO_MIN else ""))
     print("  lema al pie: omitido (3 px en el original, irrecuperable)")
 
     bloques = []
@@ -188,15 +256,20 @@ def construir(nombre, diametro, con_fondo, titulo):
             m = capas[hilo]
         if not m.any():
             continue
-        tramo_min = 0.45 if hilo == "verde" else 0.80
-        esp = 0.40 if hilo == "verde" else 0.42
-        bloques.append((hexa, Q.relleno_por_region(
-            m, mm_px, ANGULOS[hilo], espaciado=esp, largo_max=4.0,
-            tramo_min=tramo_min, salto_max=3.5, origen=origen,
-            area_underlay_mm2=20.0)))
+        els = Q.relleno_por_region(
+            m, mm_px, ANGULOS[hilo], espaciado=0.42, largo_max=4.0,
+            tramo_min=0.80, salto_max=3.5, origen=origen,
+            area_underlay_mm2=20.0)
+        if hilo == "verde":                      # el texto va en el mismo hilo
+            els += Q.relleno_por_region(
+                texto_limpio, mm_px, TEXTO_ANGULO, espaciado=TEXTO_ESPACIADO,
+                largo_max=TEXTO_LARGO_MAX, tramo_min=TEXTO_TRAMO_MIN,
+                salto_max=2.0, origen=origen, area_underlay_mm2=1e9)
+        bloques.append((hexa, els))
 
-    # Filete bajo ESPE, en el color oscuro del original.
-    if diametro * TEXTOS[2][2] >= ALTO_MIN_TEXTO:
+    # Filete bajo ESPE. Si el renglon inferior tuvo que subir, ocupa su lugar
+    # y el filete ya no entra.
+    if not movido:
         semi = FILETE[0] * diametro / 2.0
         yf = (0.5 - FILETE[1]) * diametro
         cafe = dict(P.PALETA)["cafe"]
@@ -214,8 +287,9 @@ def construir(nombre, diametro, con_fondo, titulo):
 
 def main():
     print("Digitalizando el escudo ESPE...")
-    print("Altura minima de letra aceptada: %.1f mm" % ALTO_MIN_TEXTO)
-    d_min = max(h for _, _, h, _ in TEXTOS[1:])
+    print("Altura minima de letra: %.1f mm | trazo minimo: 0.55 mm"
+          % ALTO_MIN_TEXTO)
+    d_min = max(h for _, _, h, _, _, _ in TEXTOS[1:])
     print("Diametro minimo para que entre TODO el texto: %.0f mm"
           % math.ceil(ALTO_MIN_TEXTO / d_min))
     for diam, etiqueta in ((160.0, "espalda"), (140.0, "minimo completo"),
