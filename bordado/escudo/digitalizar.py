@@ -201,13 +201,18 @@ def guardar(nombre, bloques, titulo):
 
 
 # ------------------------------------------------------------------- diseno
-def construir(nombre, diametro, con_fondo, titulo):
-    print("\n%s  (disco de %.0f mm)" % (titulo, diametro))
+def componer(diametro, verboso=True):
+    """Prepara las mascaras del logo a un diametro dado.
 
+    Separa el color, limpia lo que no se puede coser y recompone los renglones
+    de texto. Lo usan tanto el generador de puntadas como el de vectores, para
+    que ambos partan exactamente de la misma composicion.
+
+    Devuelve (capas, texto_limpio, disco, cy, cx, r, mm_px, subio_el_renglon).
+    """
     a = P.cargar(ORIGEN, escala=ESCALA)
     md, (cy, cx, r) = P.disco(a)
     mm_px = diametro / (2.0 * r)
-    origen = (-cx * mm_px, cy * mm_px)           # centro del disco en (0,0)
 
     area_min = 3.0 if diametro >= 140 else 4.5   # a menor tamano, menos detalle
     capas, _ = P.segmentar(a, md, mm_px, area_min_mm2=area_min, ancho_min_mm=0.50)
@@ -230,19 +235,27 @@ def construir(nombre, diametro, con_fondo, titulo):
     texto_limpio = np.zeros_like(md)             # capa aparte: puntada distinta
     cajas = separar([encajar(fw, fh, fc, tope, diametro) + (tope, diametro)
                      for _, fw, fh, fc, tope, _ in TEXTOS])
-    movido = cajas[-1][3]        # solo importa si el renglon de abajo subio
     for (texto, fw, fh, fc, _, fuente), (ancho_mm, alto_mm, c, mov, _, _) in zip(
             TEXTOS, cajas):
         px = alto / diametro                     # pixeles de trabajo por mm
         m = render_texto(texto, max(1, int(round(ancho_mm * px))),
                          max(3, int(round(alto_mm * px))), fuente=fuente)
         pegar(texto_limpio, m, cx, arriba + c * alto)
-        trazo = ancho_trazo(m, mm_px)
-        print("  %-34s alto %.1f mm  ancho %.1f mm  trazo %.2f mm%s%s"
-              % (texto, alto_mm, ancho_mm, trazo,
-                 "  [subido]" if mov else "",
-                 "  <-- BAJO EL MINIMO" if trazo < TRAZO_MIN else ""))
-    print("  lema al pie: omitido (3 px en el original, irrecuperable)")
+        if verboso:
+            trazo = ancho_trazo(m, mm_px)
+            print("  %-34s alto %.1f mm  ancho %.1f mm  trazo %.2f mm%s%s"
+                  % (texto, alto_mm, ancho_mm, trazo,
+                     "  [subido]" if mov else "",
+                     "  <-- BAJO EL MINIMO" if trazo < TRAZO_MIN else ""))
+    if verboso:
+        print("  lema al pie: omitido (3 px en el original, irrecuperable)")
+    return capas, texto_limpio, md, cy, cx, r, mm_px, cajas[-1][3]
+
+
+def construir(nombre, diametro, con_fondo, titulo):
+    print("\n%s  (disco de %.0f mm)" % (titulo, diametro))
+    capas, texto_limpio, md, cy, cx, r, mm_px, movido = componer(diametro)
+    origen = (-cx * mm_px, cy * mm_px)           # centro del disco en (0,0)
 
     bloques = []
     for hilo, hexa in P.PALETA:

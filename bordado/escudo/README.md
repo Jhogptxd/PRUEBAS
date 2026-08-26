@@ -14,6 +14,46 @@ Los seis diseños llevan el logo completo, **incluido el renglón
 > oficiales, uniformes o cualquier venta, pedí autorización a la ESPE. Esto
 > resuelve la parte técnica, no el permiso.
 
+## Sobre el .EMB
+
+`.EMB` es el formato **nativo y propietario** de Wilcom. No tiene documentación
+pública y **ninguna librería abierta lo escribe** — lo verifiqué: pyembroidery
+no lo lee ni lo escribe, y no existe otro paquete que lo haga. Un `.EMB`
+generado por fuera de Wilcom no puede existir de verdad.
+
+Pero eso no te deja sin EMB. La diferencia real es qué guarda cada formato:
+
+| | Qué guarda | Editable |
+|---|---|---|
+| `.DST` / `.PES` / `.VP3` | Puntadas ya calculadas | Sí, tras `Convert Stitches to Objects` |
+| `.EMB` | **Objetos**: contornos, tipo de puntada, densidad | Nativo, todo recalculable |
+
+Hay dos caminos, y conviene el segundo si querés objetos limpios:
+
+**1. Rápido — desde los archivos de puntadas.**
+`File → Open` el `.pes` → `Edit → Convert Stitches to Objects` →
+`File → Save As` → `.EMB`. Tenés el diseño en minutos, con los objetos
+derivados de las puntadas.
+
+**2. Mejor — desde el vector, dejando que Wilcom digitalice.**
+En `../salida/` está **`escudo_espe_vector_140mm.svg`**: el dibujo vectorial
+del escudo, trazado desde las mismas máscaras que los archivos de puntadas, así
+que la composición es idéntica.
+
+- Importalo como artwork (`File → Insert Artwork`, o abrilo en el lado
+  CorelDRAW de EmbroideryStudio) y usá **Auto-Digitize** sobre él.
+- Wilcom crea los objetos con su propio motor y guardás un `.EMB` nativo con
+  densidad, underlay y tipo de puntada totalmente editables.
+- Si tu versión de Wilcom no importa SVG, está también
+  `escudo_espe_vector_140mm.png` a 2000 px (363 dpi) para el
+  auto-digitalizado desde bitmap. O convertí el SVG a `.EMF`/`.AI` con
+  Inkscape o Illustrator, que Wilcom sí toma.
+
+El vector tiene 2 447 nodos en 4 capas de color, y cada capa se verificó
+rasterizándola de nuevo desde los polígonos y comparándola con su máscara:
+**IoU 0.94 – 0.96**.
+
+
 ## Archivos
 
 | Archivo | Diámetro | Puntadas | Cortes | Hilos | Uso |
@@ -90,7 +130,8 @@ satén: espaciado 0.30 mm, puntada máxima 3 mm, sin underlay y sin dilatar
 1. `File → Open`. Preferí **`.pes` o `.vp3`**: llevan el color adentro. Si abrís
    el `.dst`, dejá el `.col`/`.inf` en la misma carpeta.
 2. Entran como archivo de puntadas. Para editar densidad o escalar con
-   recálculo: **`Edit → Convert Stitches to Objects`**.
+   recálculo: **`Edit → Convert Stitches to Objects`**. Para llegar a un `.EMB`
+   con objetos limpios, mirá la sección **Sobre el .EMB** más arriba.
 3. **No escales más de ±10 %** sin convertir a objetos antes: la densidad no se
    recalcula sola. Y al achicar, el renglón inferior es lo primero que se cae —
    fijate en la tabla de astiles.
@@ -157,6 +198,8 @@ python3 bordado/escudo/digitalizar.py
 ```
 
 - `digitalizar.py` — armado de los diseños, composición y encaje del texto
+- `vectorizar.py` — traza el SVG para importar en Wilcom (requiere
+  `scikit-image`; `cairosvg` solo para el PNG de respaldo)
 - `preparar.py` — disco, paleta Lab y limpieza morfológica
 - `puntadas.py` — tatami, carriles, satén y pespunte
 - `../vista.py` — vista previa fiel (Y hacia arriba)
