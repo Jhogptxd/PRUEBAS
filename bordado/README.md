@@ -1,3 +1,10 @@
+# Bordado
+
+Dos trabajos: los **destellos** (abajo) y el **escudo ESPE** digitalizado,
+documentado aparte en [`escudo/README.md`](escudo/README.md).
+
+---
+
 # Destellos para bordado
 
 Diseños de **destellos** (sparkles / brillos) digitalizados y exportados a los
@@ -29,7 +36,11 @@ Cada diseño se exporta en:
 - **Máquina:** `.dst` (Tajima), `.pes` (Brother), `.exp` (Melco), `.jef` (Janome), `.vp3` (Husqvarna/Pfaff)
 - **Colores del DST:** `.col` y `.inf` — el DST no guarda colores; dejá estos
   archivos junto al `.dst` y Wilcom toma la carta de colores automáticamente.
-- **Vista previa:** `.svg` y `.png`
+- **Vista previa:** `*_vista.png`, renderizada por `vista.py`.
+
+> No se exportan el PNG ni el SVG de pyembroidery: los dibuja con el eje Y
+> hacia abajo, así que se ven verticalmente invertidos. Los archivos de máquina
+> están bien; para juzgar un diseño usá el `*_vista.png`.
 
 ## Cómo abrirlos en Wilcom EmbroideryStudio
 

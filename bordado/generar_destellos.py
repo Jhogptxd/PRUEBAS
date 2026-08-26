@@ -18,7 +18,10 @@ Unidades internas: milimetros. Se convierten a 1/10 mm al escribir.
 
 import math
 import os
+import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vista as V
 import pyembroidery
 from pyembroidery import EmbPattern, JUMP, STITCH
 
@@ -31,8 +34,9 @@ ORO = "#E8B42A"
 PLATA = "#C9CCD1"
 
 CARPETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "salida")
-FORMATOS = ("dst", "pes", "exp", "jef", "vp3", "svg", "png",
-             "col", "inf")   # col/inf = colores que acompanan al DST
+# col/inf = colores que acompanan al DST. Sin png/svg: pyembroidery los dibuja
+# con el eje Y hacia abajo y se ven volteados; la vista fiel la hace vista.py.
+FORMATOS = ("dst", "pes", "exp", "jef", "vp3", "col", "inf")
 
 
 # ------------------------------------------------------------ geometria base
@@ -147,6 +151,8 @@ def guardar(nombre, bloques, titulo):
     patron.metadata("name", titulo)
 
     os.makedirs(CARPETA, exist_ok=True)
+    V.render(bloques, os.path.join(CARPETA, nombre + "_vista.png"),
+             ancho_objetivo=900)
     for ext in FORMATOS:
         destino = os.path.join(CARPETA, "%s.%s" % (nombre, ext))
         try:
